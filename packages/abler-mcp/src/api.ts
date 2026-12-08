@@ -181,6 +181,46 @@ const pageOf = <T extends z.ZodType>(node: T) =>
 
 const pageSchema = pageOf(eventSchema);
 
+// Keep the public MCP event shape while reading the new schedule union.
+const scheduleEventSchema = eventSchema
+  .omit({ eventId: true, currentPlayerAttendance: true })
+  .extend({
+    __typename: z.enum(['GenericEvent', 'MatchEvent']),
+    id,
+    participation: z.array(
+      attendanceSchema.element
+        .extend({ __typename: z.literal('EventPlayer') })
+        .transform(({ __typename, ...row }) => row),
+    ),
+  })
+  .transform(({ __typename, id: eventId, participation, ...event }) => ({
+    ...event,
+    eventId,
+    currentPlayerAttendance: participation,
+  }));
+
+const schedulePageSchema = z
+  .object({
+    page: z.array(scheduleEventSchema),
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+  })
+  .refine(
+    (page) =>
+      !page.pageInfo.hasNextPage || (page.page.length > 0 && Boolean(page.pageInfo.endCursor)),
+    { message: 'Abler returned an incomplete pagination cursor.' },
+  );
+
+const scheduleEventFields = `
+  id name type description from to status arrivalTime
+  locationDetails locationAddress locationLink
+  ageGroup { id name }
+  groups { id name }
+  participation(segment: FAMILY, roles: [PLAYER]) {
+    __typename
+    ... on EventPlayer { status coachStatus player { id displayName } }
+  }
+`;
+
 export const scheduleResultSchema = z.object({
   events: z.array(eventSchema),
   pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
@@ -536,33 +576,40 @@ export class AblerClient {
 
     const filter: Record<string, string | string[]> = {};
 
-    if (from) filter.dateFrom = from;
+    if (from) filter.timeAfter = `${from}T00:00:00.000Z`;
 
-    if (to) filter.dateTo = to;
+    if (to) filter.timeBefore = `${to}T23:59:59.999Z`;
 
-    if (types) filter.label = types;
+    if (!from && !to) filter.timeAfter = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
 
-    if (groupIds) filter.group = groupIds;
+    if (types) filter.eventTypes = types;
 
-    if (participantIds) filter.participant = participantIds;
+    if (groupIds) filter.subgroupIds = groupIds;
+
+    if (participantIds) filter.playerIds = participantIds;
 
     const variables = {
-      first,
-      cursor: after ?? null,
+      pagination: { first, after: after ?? null },
+      filter,
     };
-
-    if (Object.keys(filter).length) Object.assign(variables, { filter });
 
     const data = await this.query(
       session,
       'Schedule',
-      `query Schedule($first: Int, $cursor: String, $filter: eventFilter) {
-      schedule(first: $first, after: $cursor, filter: $filter) { edges { node { ${eventFields} } } ${pageFields} }
+      `query Schedule($pagination: PaginationType!, $filter: scheduleV2Filter) {
+      scheduleV2(pagination: $pagination, filter: $filter) {
+        page {
+          __typename
+          ... on GenericEvent { ${scheduleEventFields} }
+          ... on MatchEvent { ${scheduleEventFields} }
+        }
+        ${pageFields}
+      }
     }`,
       variables,
     );
 
-    const page = pageSchema.parse(data.schedule);
+    const page = schedulePageSchema.parse(data.scheduleV2);
 
     if (page.pageInfo.hasNextPage && page.pageInfo.endCursor === after) {
       throw new SafeError(
@@ -571,7 +618,7 @@ export class AblerClient {
     }
 
     return scheduleResultSchema.parse({
-      events: page.edges.map((e) => e.node),
+      events: page.page,
       pageInfo: page.pageInfo,
     });
   }

@@ -18,6 +18,7 @@ test-origin = []
 
 [dependencies]
 browser-login = { path = "../browser-login" }
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 family-store = { path = "../family-store" }
 # Only to recognise a response head too large to read: `Error::is_parse` plus that kind's fixed
 # text, because `Error::is_parse_too_large` needs hyper's `server` feature.

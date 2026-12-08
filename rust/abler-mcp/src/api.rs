@@ -41,6 +41,17 @@ const EVENT_FIELDS: &str = "
   currentPlayerAttendance { status coachStatus player { id displayName } }
 ";
 
+const SCHEDULE_EVENT_FIELDS: &str = "
+  id name type description from to status arrivalTime
+  locationDetails locationAddress locationLink
+  ageGroup { id name }
+  groups { id name }
+  participation(segment: FAMILY, roles: [PLAYER]) {
+    __typename
+    ... on EventPlayer { status coachStatus player { id displayName } }
+  }
+";
+
 const MESSAGE_FIELDS: &str = "
   id messageBody createdAt
   creator { id displayName }
@@ -242,6 +253,42 @@ impl UpstreamPage {
         }
         Ok(())
     }
+}
+
+/// scheduleV2 uses a page of union members rather than edges. Normalize only its
+/// known event kinds, then apply the same strict MCP event and cursor checks.
+fn schedule_page(value: Option<&Value>) -> Result<UpstreamPage> {
+    let page = value.and_then(Value::as_object).ok_or(Fail::Invalid)?;
+    let events = page
+        .get("page")
+        .and_then(Value::as_array)
+        .ok_or(Fail::Invalid)?;
+    let mut edges = Vec::new();
+    for value in events {
+        let mut event = value.as_object().cloned().ok_or(Fail::Invalid)?;
+        if !matches!(
+            event.get("__typename").and_then(Value::as_str),
+            Some("GenericEvent" | "MatchEvent")
+        ) {
+            return Err(Fail::Invalid);
+        }
+        let id = event.shift_remove("id").ok_or(Fail::Invalid)?;
+        let attendance = event.shift_remove("participation").ok_or(Fail::Invalid)?;
+        let rows = attendance.as_array().ok_or(Fail::Invalid)?;
+        if rows
+            .iter()
+            .any(|row| row.get("__typename").and_then(Value::as_str) != Some("EventPlayer"))
+        {
+            return Err(Fail::Invalid);
+        }
+        event.insert("eventId".to_owned(), id);
+        event.insert("currentPlayerAttendance".to_owned(), attendance);
+        edges.push(json!({ "node": event }));
+    }
+    page_of(
+        &EVENT,
+        Some(&json!({ "edges": edges, "pageInfo": page.get("pageInfo") })),
+    )
 }
 
 /// JavaScript truthiness of a JSON value.
@@ -664,41 +711,59 @@ impl Client {
         let mut filter = Map::new();
 
         if let Some(from) = &input.from {
-            filter.insert("dateFrom".to_owned(), json!(from));
+            filter.insert(
+                "timeAfter".to_owned(),
+                json!(format!("{from}T00:00:00.000Z")),
+            );
         }
 
         if let Some(to) = &input.to {
-            filter.insert("dateTo".to_owned(), json!(to));
+            filter.insert(
+                "timeBefore".to_owned(),
+                json!(format!("{to}T23:59:59.999Z")),
+            );
+        }
+
+        if input.from.is_none() && input.to.is_none() {
+            let now = chrono::DateTime::from_timestamp_millis(js::now_ms() as i64)
+                .ok_or(Fail::Invalid)?;
+            filter.insert(
+                "timeAfter".to_owned(),
+                json!(now.format("%Y-%m-%dT00:00:00.000Z").to_string()),
+            );
         }
 
         if let Some(types) = &input.types {
-            filter.insert("label".to_owned(), json!(types));
+            filter.insert("eventTypes".to_owned(), json!(types));
         }
 
         if let Some(groups) = &input.group_ids {
-            filter.insert("group".to_owned(), json!(groups));
+            filter.insert("subgroupIds".to_owned(), json!(groups));
         }
 
         if let Some(participants) = &input.participant_ids {
-            filter.insert("participant".to_owned(), json!(participants));
+            filter.insert("playerIds".to_owned(), json!(participants));
         }
-        let mut variables = json!({ "first": input.first, "cursor": input.after });
-
-        if !filter.is_empty() {
-            variables["filter"] = Value::Object(filter);
-        }
+        let variables = json!({ "pagination": { "first": input.first, "after": input.after }, "filter": filter });
         let data = self.query(
             session,
             "Schedule",
             &format!(
-                "query Schedule($first: Int, $cursor: String, $filter: eventFilter) {{
-      schedule(first: $first, after: $cursor, filter: $filter) {{ edges {{ node {{ {EVENT_FIELDS} }} }} {PAGE_FIELDS} }}
+                "query Schedule($pagination: PaginationType!, $filter: scheduleV2Filter) {{
+      scheduleV2(pagination: $pagination, filter: $filter) {{
+        page {{
+          __typename
+          ... on GenericEvent {{ {SCHEDULE_EVENT_FIELDS} }}
+          ... on MatchEvent {{ {SCHEDULE_EVENT_FIELDS} }}
+        }}
+        {PAGE_FIELDS}
+      }}
     }}"
             ),
             variables,
             false,
         )?;
-        let page = page_of(&EVENT, data.get("schedule"))?;
+        let page = schedule_page(data.get("scheduleV2"))?;
         page.advanced(input.after.as_deref(), NOT_ADVANCED)?;
 
         Ok(json!({ "events": page.nodes, "pageInfo": page.page_info }))

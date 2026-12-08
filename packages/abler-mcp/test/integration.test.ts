@@ -59,10 +59,9 @@ const store = useScratchStore();
 const requestBodySchema = z.object({
   operationName: z.string(),
   variables: z.object({
-    first: z.number().optional(),
-    cursor: z.string().nullable().optional(),
+    pagination: z.object({ first: z.number(), after: z.string().nullable() }).optional(),
     filter: z
-      .object({ participant: z.array(z.string()).optional() })
+      .object({ playerIds: z.array(z.string()).optional() })
       .passthrough()
       .optional(),
   }),
@@ -74,6 +73,22 @@ const eventBase = {
   to: '2026-09-11T17:00:00Z',
   ageGroup: { id: 'age-group', name: 'Team' },
   currentPlayerAttendance: [],
+};
+
+// Synthetic scheduleV2 wire fields; the MCP event assertions below stay unchanged.
+const scheduleEvent = <T extends { eventId: string; currentPlayerAttendance: object[] }>(
+  event: T,
+) => {
+  const { eventId, currentPlayerAttendance, ...fields } = event;
+
+  return {
+    ...fields,
+    __typename: 'GenericEvent',
+    id: eventId,
+    participation: currentPlayerAttendance.map((row) =>
+      Object.assign({}, row, { __typename: 'EventPlayer' }),
+    ),
+  };
 };
 
 /** The jar the store (or, before migration, the plaintext file) holds now. */
@@ -435,16 +450,21 @@ test('private cookie import, renewal, pagination, validation, and safe failures'
 
       if (body.operationName === 'Schedule') {
         expect(body.variables.filter).toEqual({
-          dateFrom: '2026-09-11',
-          dateTo: '2026-09-30',
-          label: ['TRAINING'],
+          timeAfter: '2026-09-11T00:00:00.000Z',
+          timeBefore: '2026-09-30T23:59:59.999Z',
+          eventTypes: ['TRAINING'],
         });
 
         return Response.json({
           data: {
-            schedule: {
-              edges: [{ node: { ...eventBase, eventId: body.variables.cursor || 'one' } }],
-              pageInfo: { hasNextPage: !body.variables.cursor, endCursor: 'opaque-next' },
+            scheduleV2: {
+              page: [
+                scheduleEvent({ ...eventBase, eventId: body.variables.pagination?.after || 'one' }),
+              ],
+              pageInfo: {
+                hasNextPage: !body.variables.pagination?.after,
+                endCursor: 'opaque-next',
+              },
             },
           },
         });
@@ -984,8 +1004,8 @@ test('all eight Abler tools complete MCP round trips with optional and null upst
       case 'Schedule':
         return Response.json({
           data: {
-            schedule: {
-              edges: [{ node: event }],
+            scheduleV2: {
+              page: [scheduleEvent(event)],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           },
@@ -1246,6 +1266,177 @@ test('SIGTERM aborts an in-flight Abler fetch and releases its session lock', as
   }
 }, 30_000);
 
+test('scheduleV2 maps filters and both event kinds without changing MCP event output', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'abler-schedule-v2-'));
+  const path = join(directory, 'session.json');
+  const player = { id: 'child-a', displayName: 'Player' };
+  const attendance = [{ status: 'G', coachStatus: null, player }];
+
+  try {
+    await saveSession(path, await importCookies([cookie, { ...cookie, name: 'id_token' }]));
+
+    const request = async (_url: string, init: RequestInit) => {
+      const body = z
+        .object({
+          operationName: z.literal('Schedule'),
+          query: z.string(),
+          variables: z.object({
+            pagination: z.object({ first: z.number(), after: z.string().nullable() }),
+            filter: z.record(z.string(), z.json()),
+          }),
+        })
+        .parse(await new Request('https://example.test', init).json());
+
+      expect(body.query).toContain('scheduleV2(');
+      expect(body.query).not.toContain('schedule(');
+      expect(body.query).toContain('... on GenericEvent');
+      expect(body.query).toContain('... on MatchEvent');
+      expect(body.query).toContain('participation(segment: FAMILY, roles: [PLAYER])');
+      expect(body.query).toContain('... on EventPlayer');
+      expect(body.variables).toEqual({
+        pagination: { first: 2, after: 'previous-page' },
+        filter: {
+          timeAfter: '2026-10-01T00:00:00.000Z',
+          timeBefore: '2026-10-31T23:59:59.999Z',
+          eventTypes: ['TRAINING', 'MATCH'],
+          subgroupIds: ['subgroup-a'],
+          playerIds: ['child-a'],
+        },
+      });
+      const { currentPlayerAttendance, ...fields } = eventBase;
+      expect(currentPlayerAttendance).toEqual([]);
+
+      return Response.json({
+        data: {
+          scheduleV2: {
+            page: [
+              {
+                ...fields,
+                __typename: 'GenericEvent',
+                id: 'practice',
+                type: 'TRAINING',
+                participation: attendance.map((row) =>
+                  Object.assign({}, row, { __typename: 'EventPlayer' }),
+                ),
+              },
+              {
+                ...fields,
+                __typename: 'MatchEvent',
+                id: 'match',
+                type: 'MATCH',
+                participation: [],
+              },
+            ],
+            pageInfo: { hasNextPage: true, endCursor: 'next-page' },
+          },
+        },
+      });
+    };
+
+    const client = new AblerClient(path, request);
+
+    const result = await client.schedule({
+      from: '2026-10-01',
+      to: '2026-10-31',
+      types: ['TRAINING', 'MATCH'],
+      groupIds: ['subgroup-a'],
+      participantIds: ['child-a'],
+      first: 2,
+      after: 'previous-page',
+    });
+
+    expect(result.events.map((event) => event.eventId)).toEqual(['practice', 'match']);
+    expect(result.events[0]?.currentPlayerAttendance).toEqual(attendance);
+    expect(result.events[1]?.currentPlayerAttendance).toEqual([]);
+    expect(result.events[0]).not.toHaveProperty('id');
+    expect(result.events[0]).not.toHaveProperty('participation');
+    expect(result.events[0]).not.toHaveProperty('__typename');
+    expect(result.pageInfo).toEqual({ hasNextPage: true, endCursor: 'next-page' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('scheduleV2 keeps bounded defaults and rejects malformed or incomplete pages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'abler-schedule-v2-invalid-'));
+  const path = join(directory, 'session.json');
+  const valid = scheduleEvent({ ...eventBase, eventId: 'event' });
+  const end = { hasNextPage: false, endCursor: null };
+
+  const invalid = [
+    null,
+    {},
+    { edges: [], pageInfo: end },
+    { page: null, pageInfo: end },
+    { page: [{ ...valid, __typename: 'NewEventKind' }], pageInfo: end },
+    { page: [{ ...valid, id: '' }], pageInfo: end },
+    { page: [{ ...valid, participation: null }], pageInfo: end },
+    {
+      page: [
+        {
+          ...valid,
+          participation: [
+            {
+              __typename: 'EventCoach',
+              status: 'G',
+              coachStatus: null,
+              player: { id: 'p', displayName: 'Player' },
+            },
+          ],
+        },
+      ],
+      pageInfo: end,
+    },
+    { page: [{ ...valid, participation: [{ status: 'G', coachStatus: null }] }], pageInfo: end },
+    { page: [], pageInfo: { hasNextPage: true, endCursor: 'next' } },
+    { page: [valid], pageInfo: { hasNextPage: true, endCursor: null } },
+    { page: [valid], pageInfo: { hasNextPage: true, endCursor: '' } },
+    { page: [valid], pageInfo: null },
+  ];
+
+  let index = 0;
+  const filters: { timeAfter?: string | undefined; timeBefore?: string | undefined }[] = [];
+
+  try {
+    await saveSession(path, await importCookies([cookie, { ...cookie, name: 'id_token' }]));
+
+    const client = new AblerClient(path, async (_url, init) => {
+      const body = z
+        .object({
+          variables: z.object({
+            filter: z.object({
+              timeAfter: z.string().optional(),
+              timeBefore: z.string().optional(),
+            }),
+          }),
+        })
+        .parse(await new Request('https://example.test', init).json());
+
+      filters.push(body.variables.filter);
+
+      return Response.json({
+        data: {
+          scheduleV2: index < invalid.length ? invalid[index++] : { page: [], pageInfo: end },
+        },
+      });
+    });
+
+    for (let page = 0; page < invalid.length; page++)
+      await assert.rejects(client.schedule({ from: '2026-10-01' }));
+
+    expect((await client.schedule()).events).toEqual([]);
+    expect(filters.at(-1)).toEqual({
+      timeAfter: new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z',
+    });
+    expect((await client.schedule({ to: '2026-10-01' })).events).toEqual([]);
+    expect(filters.at(-1)).toEqual({ timeBefore: '2026-10-01T23:59:59.999Z' });
+    expect((await client.schedule({ from: '2026-10-01' })).events).toEqual([]);
+    expect(filters.at(-1)).toEqual({ timeAfter: '2026-10-01T00:00:00.000Z' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('child schedules separate siblings by ID, retain empty children, and paginate independently', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'abler-children-test-'));
   const path = join(directory, 'session.json');
@@ -1279,31 +1470,29 @@ test('child schedules separate siblings by ID, retain empty children, and pagina
           },
         });
       expect(body.operationName).toBe('Schedule');
-      expect(body.variables.first).toBe(1);
-      assert(body.variables.filter?.participant);
-      expect(body.variables.filter.participant).toHaveLength(1);
-      const child = body.variables.filter.participant[0];
-      const cursor = body.variables.cursor;
+      expect(body.variables.pagination?.first).toBe(1);
+      assert(body.variables.filter?.playerIds);
+      expect(body.variables.filter.playerIds).toHaveLength(1);
+      const child = body.variables.filter.playerIds[0];
+      const cursor = body.variables.pagination?.after;
       assert(child && cursor !== undefined);
       requests.push({ child, cursor });
 
       return Response.json({
         data: {
-          schedule: {
-            edges:
+          scheduleV2: {
+            page:
               child === 'child-c'
                 ? []
                 : [
-                    {
-                      node: {
-                        ...eventBase,
-                        eventId: cursor ? 'next-event' : 'shared-event',
-                        currentPlayerAttendance: [
-                          { player: linkedChildren[0], status: 'G', coachStatus: 'P' },
-                          { player: linkedChildren[1], status: 'N', coachStatus: null },
-                        ],
-                      },
-                    },
+                    scheduleEvent({
+                      ...eventBase,
+                      eventId: cursor ? 'next-event' : 'shared-event',
+                      currentPlayerAttendance: [
+                        { player: linkedChildren[0], status: 'G', coachStatus: 'P' },
+                        { player: linkedChildren[1], status: 'N', coachStatus: null },
+                      ],
+                    }),
                   ],
             pageInfo: {
               hasNextPage: child === 'child-a' && !cursor,
@@ -1517,7 +1706,24 @@ test('unsafe session files, malformed pages, stalled cursors, and wrong events f
     let page: TestPage = { edges: [], pageInfo: { hasNextPage: true, endCursor: null } };
 
     const client = new AblerClient(path, async () =>
-      Response.json({ data: { schedule: page, event: page } }),
+      Response.json({
+        data: {
+          scheduleV2: {
+            page: page.edges.map(({ node }) => ({
+              ...node,
+              __typename: 'GenericEvent',
+              id: node.eventId,
+              participation: Array.isArray(node.currentPlayerAttendance)
+                ? node.currentPlayerAttendance.map((row) =>
+                    Object.assign({}, row, { __typename: 'EventPlayer' }),
+                  )
+                : node.currentPlayerAttendance,
+            })),
+            pageInfo: page.pageInfo,
+          },
+          event: page,
+        },
+      }),
     );
 
     await assert.rejects(client.schedule());
