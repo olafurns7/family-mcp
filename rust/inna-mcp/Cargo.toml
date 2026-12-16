@@ -19,24 +19,24 @@ test-origin = []
 [dependencies]
 # SHA-256 for the saved credentials' fingerprint, as node:crypto computes it; the same crate and
 # features rustls already builds.
-aws-lc-rs = { version = "=1.18.1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 browser-login = { path = "../browser-login" }
 family-store = { path = "../family-store" }
 # The WHATWG HTML tokenizer under html.rs's htmlparser2 parser rules; no dependencies without
 # its default `jetscii` feature.
-html5gum = { version = "=0.8.4", default-features = false }
+html5gum = { version = "=0.9.2", default-features = false }
 mcp-runtime = { path = "../mcp-runtime" }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 # Raw terminal mode for the hidden phone prompt (`termios` only adds rustix's own module).
-rustix = { version = "=1.1.5", default-features = false, features = ["std", "termios"] }
-rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-io"] }
-serde_json = { version = "=1.0.151", features = ["preserve_order"] }
-tokio = { version = "=1.53.2", features = ["rt", "io-std", "macros", "signal", "sync", "time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "termios"] }
+rmcp = { version = "=3.15.0", default-features = false, features = ["server", "transport-io"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+tokio = { version = "=1.54.2", features = ["rt", "io-std", "macros", "signal", "sync", "time"] }
 # WHATWG URL parsing, as JavaScript's URL; already in the lock through reqwest.
-url = "=2.5.8"
+url = "=2.5.9"
 
 [dev-dependencies]
 # Its unit tests open scratch stores in their own process, with the store test seam on.
 family-store = { path = "../family-store", features = ["test-seam"] }
 # A pseudo-terminal for the hidden-prompt test.
-rustix = { version = "=1.1.5", default-features = false, features = ["std", "pty", "termios"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "pty", "termios"] }

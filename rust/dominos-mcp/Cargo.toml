@@ -15,17 +15,17 @@ workspace = true
 test-origin = []
 
 [dependencies]
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 family-store = { path = "../family-store" }
 mcp-runtime = { path = "../mcp-runtime" }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
-rmcp = { version = "=3.5.1", default-features = false, features = ["server"] }
-serde_json = { version = "=1.0.151", features = ["preserve_order"] }
-tokio = { version = "=1.53.2", features = ["rt", "macros", "signal", "sync", "time"] }
-url = "=2.5.8"
+rmcp = { version = "=3.15.0", default-features = false, features = ["server"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+tokio = { version = "=1.54.2", features = ["rt", "macros", "signal", "sync", "time"] }
+url = "=2.5.9"
 
-rustix = { version = "=1.1.5", default-features = false, features = ["std", "termios"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "termios"] }
 
 [dev-dependencies]
 family-store = { path = "../family-store", features = ["test-seam"] }
-rustix = { version = "=1.1.5", default-features = false, features = ["std", "termios", "pty"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "termios", "pty"] }
