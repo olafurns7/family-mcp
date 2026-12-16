@@ -727,13 +727,14 @@ test('oversized token files and standard input are rejected with a size message'
   }
 });
 
+const load = (legacy: string) => withTokenFiles(legacy, () => loadToken());
+
 test('legacy token file permissions and parsing, and token normalization', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kronan-token-test-'));
   const path = join(directory, 'session.json');
   const loosePath = join(directory, 'loose.json');
   const linkPath = join(directory, 'link.json');
   const invalidPath = join(directory, 'invalid.json');
-  const load = (legacy: string) => withTokenFiles(legacy, () => loadToken());
 
   try {
     await writeLegacyToken(path, TOKEN);

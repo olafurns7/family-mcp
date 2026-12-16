@@ -325,6 +325,50 @@ test('auth login --google waits through the Google pages until the student appli
   }
 });
 
+async function expectTimeout(name: string, overrides: Record<string, string>) {
+  const { directory, temporaryDirectory } = await makeTestDirectory('inna-login-waiting-');
+  const sessionPath = join(directory, 'session.json');
+  const originalFile = await savePreviousSession(sessionPath);
+  const browser = await makeFakeBrowser(directory);
+  const preload = await makePreload(directory);
+
+  const upstream = createUpstream({
+    valid: true,
+    stateFile: join(directory, 'browser.json'),
+    exitFile: join(directory, 'browser.closed'),
+  });
+
+  let child: Bun.Subprocess | undefined;
+  let state: z.infer<typeof browserStateSchema> | undefined;
+
+  try {
+    child = spawnLogin(
+      browser,
+      browserEnvironment(directory, temporaryDirectory, sessionPath, {
+        ...overrides,
+        INNA_TEST_ORIGIN: upstream.origin,
+      }),
+      1,
+      preload,
+    );
+    state = await waitForBrowserState(join(directory, 'browser.json'));
+    const { exit, stdout, stderr } = await collectProcess(child);
+
+    expect({ name, stderr }).toEqual({ name, stderr: START_MESSAGE + TIMEOUT_MESSAGE });
+    expect(stdout).toBe('');
+    expect(exit).toBe(1);
+    expect(upstream.requests).toEqual([]);
+    expect(await readFile(sessionPath, 'utf8')).toBe(originalFile);
+    await assert.rejects(stat(state.profile), { code: 'ENOENT' });
+    expect(await readFile(join(directory, 'browser.closed'), 'utf8')).toBe('closed');
+    expect(pidIsRunning(state.pid)).toBe(false);
+  } finally {
+    await stopChild(child, state?.pid);
+    await upstream.server.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 test('auth login --google keeps waiting without both the student page and its cookies, then times out', async () => {
   const waiting = {
     'cookies while the page is still at Google': { INNA_FAKE_SIGNIN_POLLS: '999' },
@@ -346,50 +390,6 @@ test('auth login --google keeps waiting without both the student page and its co
     'the student page without the XSRF cookie': { INNA_FAKE_XSRF: '0' },
     'the student page before the school cookies exist': { INNA_FAKE_EMPTY_POLLS: '999' },
   } satisfies Record<string, Record<string, string>>;
-
-  async function expectTimeout(name: string, overrides: Record<string, string>) {
-    const { directory, temporaryDirectory } = await makeTestDirectory('inna-login-waiting-');
-    const sessionPath = join(directory, 'session.json');
-    const originalFile = await savePreviousSession(sessionPath);
-    const browser = await makeFakeBrowser(directory);
-    const preload = await makePreload(directory);
-
-    const upstream = createUpstream({
-      valid: true,
-      stateFile: join(directory, 'browser.json'),
-      exitFile: join(directory, 'browser.closed'),
-    });
-
-    let child: Bun.Subprocess | undefined;
-    let state: z.infer<typeof browserStateSchema> | undefined;
-
-    try {
-      child = spawnLogin(
-        browser,
-        browserEnvironment(directory, temporaryDirectory, sessionPath, {
-          ...overrides,
-          INNA_TEST_ORIGIN: upstream.origin,
-        }),
-        1,
-        preload,
-      );
-      state = await waitForBrowserState(join(directory, 'browser.json'));
-      const { exit, stdout, stderr } = await collectProcess(child);
-
-      expect({ name, stderr }).toEqual({ name, stderr: START_MESSAGE + TIMEOUT_MESSAGE });
-      expect(stdout).toBe('');
-      expect(exit).toBe(1);
-      expect(upstream.requests).toEqual([]);
-      expect(await readFile(sessionPath, 'utf8')).toBe(originalFile);
-      await assert.rejects(stat(state.profile), { code: 'ENOENT' });
-      expect(await readFile(join(directory, 'browser.closed'), 'utf8')).toBe('closed');
-      expect(pidIsRunning(state.pid)).toBe(false);
-    } finally {
-      await stopChild(child, state?.pid);
-      await upstream.server.stop(true);
-      await rm(directory, { recursive: true, force: true });
-    }
-  }
 
   await Promise.all(
     Object.entries(waiting).map(([name, overrides]) => expectTimeout(name, overrides)),

@@ -794,16 +794,14 @@ test('a custom key provider with a malformed key is STORE_ERROR before any read 
 const RETIRED =
   "This store is a leftover of an earlier test build that kept its key in the macOS Keychain, which is no longer used. Remove session.enc and session.enc.marker from the server's folder in ~/Library/Application Support/family-mcp, then sign in again.";
 
+const retired = (cause: unknown) =>
+  hasCode('STORE_BACKEND_RETIRED')(cause) && cause instanceof Error && cause.message === RETIRED;
+
 test('a store set up with the retired Keychain accessor is refused before any key or reset', async () => {
   await scratch(async (directory) => {
     const keys = new LocalKeyFileProvider({ path: join(directory, 'keys', 'test-mcp.key') });
     const store = options(directory, keys);
     const marker = `${store.path}.marker`;
-
-    const retired = (cause: unknown) =>
-      hasCode('STORE_BACKEND_RETIRED')(cause) &&
-      cause instanceof Error &&
-      cause.message === RETIRED;
 
     await mkdir(join(directory, 'records'), { mode: 0o700 });
 

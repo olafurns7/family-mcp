@@ -22,18 +22,18 @@
   "dependencies": {
     "@family-mcp/mcp-runtime": "workspace:^",
     "@family-mcp/session-store": "workspace:*",
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "htmlparser2": "^12.0.0",
-    "tough-cookie": "^6.0.2",
-    "zod": "^4.6.2"
+    "tough-cookie": "^6.1.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@family-mcp/oxlint-anti-slop": "workspace:*",
     "@family-mcp/release-tooling": "workspace:*",
     "@family-mcp/tsconfig": "workspace:*",
-    "@modelcontextprotocol/client": "^2.0.0",
-    "@types/bun": "^1.2.19",
-    "@types/node": "^22.20.2"
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^22.20.8"
   },
   "packageManager": "bun@1.4.2",
   "familyMcp": {

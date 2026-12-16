@@ -1437,7 +1437,7 @@ class Server {
     return Promise.race([this.child.exited, Bun.sleep(patience).then(() => 'running' as const)]);
   }
 
-  get signal(): string | null {
+  get signal() {
     return this.child.signalCode;
   }
 }
@@ -1541,7 +1541,7 @@ type Cancel = {
 
 type Outcome =
   | { call: string; code: number | null; stderr: string }
-  | { exited: number | 'running'; signal: string | null };
+  | { exited: number | 'running'; signal: Server['signal'] };
 
 /**
  * parity.ts's cancelled call: by the host (`notifications/cancelled`, as the SDK client's abort
@@ -2719,6 +2719,9 @@ const savedRecord = z.object({
   pauseUntil: z.number(),
 });
 
+const storedUserId = (text: string | null) =>
+  savedRecord.parse(JSON.parse(text ?? 'null')).account.userId;
+
 /** integration.test.ts:2365's `digits`. */
 const digits = (index: number) => String(index).padStart(32, '9');
 
@@ -3004,13 +3007,10 @@ const contracts: Contract[] = [
     run: async (c) => {
       const p = await begin(c);
 
-      const userId = (text: string | null) =>
-        savedRecord.parse(JSON.parse(text ?? 'null')).account.userId;
-
-      expect(userId(await c.stored())).toBe(1);
+      expect(storedUserId(await c.stored())).toBe(1);
 
       succeeded(await c.call('inna_get_overview', { studentKey: SIBLING }), anyOutput, 'overview');
-      expect(userId(await c.stored())).toBe(1);
+      expect(storedUserId(await c.stored())).toBe(1);
       const calls = p.calls.length;
       expect((await c.cli(['auth', 'logout'])).code).toBe(0);
       expect(await c.stored()).toBe('null');
