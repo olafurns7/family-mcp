@@ -57,12 +57,13 @@ import { filesContaining, useScratchStore } from './scratch.js';
 const store = useScratchStore();
 
 const requestBodySchema = z.object({
+  query: z.string(),
   operationName: z.string(),
   variables: z.object({
     first: z.number().optional(),
     cursor: z.string().nullable().optional(),
     filter: z
-      .object({ participant: z.array(z.string()).optional() })
+      .object({ playerIds: z.array(z.string()).optional(), timeAfter: z.string().optional() })
       .passthrough()
       .optional(),
   }),
@@ -434,16 +435,21 @@ test('private cookie import, renewal, pagination, validation, and safe failures'
         return Response.json({ errors: [{ extensions: { code: 'UNAUTHENTICATED' } }] });
 
       if (body.operationName === 'Schedule') {
+        expect(body.query).toContain('scheduleV2(pagination: { first: $first, after: $cursor }');
+        expect(body.query).toContain('... on GenericEvent');
+        expect(body.query).toContain('... on MatchEvent');
+        expect(body.query).toContain('participation(segment: FAMILY, roles: [PLAYER])');
         expect(body.variables.filter).toEqual({
-          dateFrom: '2026-09-11',
-          dateTo: '2026-09-30',
-          label: ['TRAINING'],
+          timeAfter: '2026-09-11T00:00:00.000Z',
+          timeBefore: '2026-09-30T23:59:59.999Z',
+          eventTypes: ['TRAINING'],
+          subgroupIds: ['team'],
         });
 
         return Response.json({
           data: {
-            schedule: {
-              edges: [{ node: { ...eventBase, eventId: body.variables.cursor || 'one' } }],
+            scheduleV2: {
+              page: [{ ...eventBase, id: body.variables.cursor || 'one', participation: [] }],
               pageInfo: { hasNextPage: !body.variables.cursor, endCursor: 'opaque-next' },
             },
           },
@@ -454,7 +460,15 @@ test('private cookie import, renewal, pagination, validation, and safe failures'
     };
 
     const client = new AblerClient(path, request);
-    const filter = { from: '2026-09-11', to: '2026-09-30', types: ['TRAINING' as const], first: 1 };
+
+    const filter = {
+      from: '2026-09-11',
+      to: '2026-09-30',
+      types: ['TRAINING' as const],
+      groupIds: ['team'],
+      first: 1,
+    };
+
     const first = await client.schedule(filter);
     assert(first.pageInfo.endCursor);
 
@@ -981,15 +995,19 @@ test('all eight Abler tools complete MCP round trips with optional and null upst
             },
           },
         });
-      case 'Schedule':
+      case 'Schedule': {
+        const { eventId, currentPlayerAttendance, ...details } = event;
+
         return Response.json({
           data: {
-            schedule: {
-              edges: [{ node: event }],
+            scheduleV2: {
+              page: [{ ...details, id: eventId, participation: currentPlayerAttendance }],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           },
         });
+      }
+
       case 'Event':
         return Response.json({
           data: {
@@ -1280,29 +1298,30 @@ test('child schedules separate siblings by ID, retain empty children, and pagina
         });
       expect(body.operationName).toBe('Schedule');
       expect(body.variables.first).toBe(1);
-      assert(body.variables.filter?.participant);
-      expect(body.variables.filter.participant).toHaveLength(1);
-      const child = body.variables.filter.participant[0];
+      expect(body.variables.filter?.timeAfter).toBe(
+        new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z',
+      );
+      assert(body.variables.filter?.playerIds);
+      expect(body.variables.filter.playerIds).toHaveLength(1);
+      const child = body.variables.filter.playerIds[0];
       const cursor = body.variables.cursor;
       assert(child && cursor !== undefined);
       requests.push({ child, cursor });
 
       return Response.json({
         data: {
-          schedule: {
-            edges:
+          scheduleV2: {
+            page:
               child === 'child-c'
                 ? []
                 : [
                     {
-                      node: {
-                        ...eventBase,
-                        eventId: cursor ? 'next-event' : 'shared-event',
-                        currentPlayerAttendance: [
-                          { player: linkedChildren[0], status: 'G', coachStatus: 'P' },
-                          { player: linkedChildren[1], status: 'N', coachStatus: null },
-                        ],
-                      },
+                      ...eventBase,
+                      id: cursor ? 'next-event' : 'shared-event',
+                      participation: [
+                        { player: linkedChildren[0], status: 'G', coachStatus: 'P' },
+                        { player: linkedChildren[1], status: 'N', coachStatus: null },
+                      ],
                     },
                   ],
             pageInfo: {
@@ -1517,7 +1536,19 @@ test('unsafe session files, malformed pages, stalled cursors, and wrong events f
     let page: TestPage = { edges: [], pageInfo: { hasNextPage: true, endCursor: null } };
 
     const client = new AblerClient(path, async () =>
-      Response.json({ data: { schedule: page, event: page } }),
+      Response.json({
+        data: {
+          scheduleV2: {
+            page: page.edges.map(({ node }) => ({
+              ...node,
+              id: node.eventId,
+              participation: node.currentPlayerAttendance,
+            })),
+            pageInfo: page.pageInfo,
+          },
+          event: page,
+        },
+      }),
     );
 
     await assert.rejects(client.schedule());

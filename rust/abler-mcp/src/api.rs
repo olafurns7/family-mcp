@@ -34,12 +34,13 @@ const NOT_ADVANCED: &str =
     "Abler pagination did not advance. Retry later; do not report this schedule as complete.";
 
 const EVENT_FIELDS: &str = "
-  eventId name type description from to status arrivalTime
+  name type description from to status arrivalTime
   locationDetails locationAddress locationLink
   ageGroup { id name }
   groups { id name }
-  currentPlayerAttendance { status coachStatus player { id displayName } }
 ";
+
+const ATTENDANCE_FIELDS: &str = "status coachStatus player { id displayName }";
 
 const MESSAGE_FIELDS: &str = "
   id messageBody createdAt
@@ -217,7 +218,11 @@ fn page_of(node: &S, value: Option<&Value>) -> Result<UpstreamPage> {
             _ => Err(Fail::Invalid),
         })
         .collect::<Result<Vec<_>>>()?;
-    let page_info = parse(&PAGE_INFO, page.get("pageInfo"))?;
+    checked_page(nodes, page.get("pageInfo"))
+}
+
+fn checked_page(nodes: Vec<Value>, info: Option<&Value>) -> Result<UpstreamPage> {
+    let page_info = parse(&PAGE_INFO, info)?;
     let end_cursor = page_info["endCursor"].as_str().map(str::to_owned);
     let more = page_info["hasNextPage"] == true;
 
@@ -663,42 +668,72 @@ impl Client {
     fn schedule_with_session(&self, session: &mut Session, input: &Schedule) -> Result<Value> {
         let mut filter = Map::new();
 
-        if let Some(from) = &input.from {
-            filter.insert("dateFrom".to_owned(), json!(from));
+        // Abler requires at least one time bound. Iceland uses UTC year-round.
+        if input.from.is_some() || input.to.is_none() {
+            let from = input
+                .from
+                .clone()
+                .unwrap_or_else(|| chrono::Utc::now().date_naive().to_string());
+            filter.insert(
+                "timeAfter".to_owned(),
+                json!(format!("{from}T00:00:00.000Z")),
+            );
         }
-
         if let Some(to) = &input.to {
-            filter.insert("dateTo".to_owned(), json!(to));
+            filter.insert(
+                "timeBefore".to_owned(),
+                json!(format!("{to}T23:59:59.999Z")),
+            );
         }
-
-        if let Some(types) = &input.types {
-            filter.insert("label".to_owned(), json!(types));
+        if let Some(types) = &input.types
+            && !types.is_empty()
+        {
+            filter.insert("eventTypes".to_owned(), json!(types));
         }
-
         if let Some(groups) = &input.group_ids {
-            filter.insert("group".to_owned(), json!(groups));
+            filter.insert("subgroupIds".to_owned(), json!(groups));
         }
-
         if let Some(participants) = &input.participant_ids {
-            filter.insert("participant".to_owned(), json!(participants));
+            filter.insert("playerIds".to_owned(), json!(participants));
         }
-        let mut variables = json!({ "first": input.first, "cursor": input.after });
 
-        if !filter.is_empty() {
-            variables["filter"] = Value::Object(filter);
-        }
-        let data = self.query(
+        let fields = format!(
+            "
+  id {EVENT_FIELDS}
+  participation(segment: FAMILY, roles: [PLAYER]) {{ ... on EventPlayer {{ {ATTENDANCE_FIELDS} }} }}
+"
+        );
+        let mut data = self.query(
             session,
             "Schedule",
             &format!(
-                "query Schedule($first: Int, $cursor: String, $filter: eventFilter) {{
-      schedule(first: $first, after: $cursor, filter: $filter) {{ edges {{ node {{ {EVENT_FIELDS} }} }} {PAGE_FIELDS} }}
+                "query Schedule($first: Int!, $cursor: String, $filter: scheduleV2Filter) {{
+      scheduleV2(pagination: {{ first: $first, after: $cursor }}, filter: $filter) {{
+        page {{
+          ... on GenericEvent {{ {fields} }}
+          ... on MatchEvent {{ {fields} }}
+        }}
+        {PAGE_FIELDS}
+      }}
     }}"
             ),
-            variables,
+            json!({ "first": input.first, "cursor": input.after, "filter": filter }),
             false,
         )?;
-        let page = page_of(&EVENT, data.get("schedule"))?;
+        let schedule = data.get_mut("scheduleV2").ok_or(Fail::Invalid)?;
+        let rows = schedule
+            .get_mut("page")
+            .and_then(Value::as_array_mut)
+            .ok_or(Fail::Invalid)?;
+        let mut nodes = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id = row.get_mut("id").ok_or(Fail::Invalid)?.take();
+            let attendance = row.get_mut("participation").ok_or(Fail::Invalid)?.take();
+            row["eventId"] = id;
+            row["currentPlayerAttendance"] = attendance;
+            nodes.push(parse(&EVENT, Some(row))?);
+        }
+        let page = checked_page(nodes, schedule.get("pageInfo"))?;
         page.advanced(input.after.as_deref(), NOT_ADVANCED)?;
 
         Ok(json!({ "events": page.nodes, "pageInfo": page.page_info }))
@@ -794,7 +829,7 @@ impl Client {
                 "Event",
                 &format!(
                     "query Event($id: String!, $ageGroupId: String!) {{
-        event(id: $id, ageGroupId: $ageGroupId, first: 1) {{ edges {{ node {{ {EVENT_FIELDS} }} }} {PAGE_FIELDS} }}
+        event(id: $id, ageGroupId: $ageGroupId, first: 1) {{ edges {{ node {{ eventId {EVENT_FIELDS} currentPlayerAttendance {{ {ATTENDANCE_FIELDS} }} }} }} {PAGE_FIELDS} }}
       }}"
                 ),
                 json!({ "id": input.event_id, "ageGroupId": input.age_group_id }),

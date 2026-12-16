@@ -130,8 +130,8 @@ function data(operation: string, variables: Record<string, unknown>): unknown {
       };
     case 'Schedule': {
       const cursor = variables.cursor as string | null;
-      const filter = variables.filter as { participant?: string[] } | undefined;
-      const participant = filter?.participant?.[0];
+      const filter = variables.filter as { playerIds?: string[] } | undefined;
+      const participant = filter?.playerIds?.[0];
       const all = cursor === null ? [event('e1', ['c1', '2']), event('e2', ['c1'])] : [event('e3', ['2'])];
       const events = all.filter((e) => !participant || e.currentPlayerAttendance.some((a) => a.player.id === participant));
       const pageInfo =
@@ -143,7 +143,10 @@ function data(operation: string, variables: Record<string, unknown>): unknown {
               ? { hasNextPage: true, endCursor: 'n1' }
               : { hasNextPage: false, endCursor: null };
 
-      return { schedule: { edges: events.map((node) => ({ node, cursor: 'x' })), pageInfo } };
+      const page = events.map(({ eventId, currentPlayerAttendance, ...details }) => ({
+        ...details, id: eventId, participation: currentPlayerAttendance,
+      }));
+      return { scheduleV2: { page, pageInfo } };
     }
     case 'Event': {
       const edges =
@@ -330,6 +333,7 @@ const toolCalls: [string, unknown][] = [
   ['get_profile', {}],
   ['list_groups', {}],
   ['list_schedule', {}],
+  ['list_schedule', { to: '2026-10-01', types: [] }],
   ['list_schedule', { from: '2026-10-01', to: '2026-10-31', types: ['TRAINING'], groupIds: ['s1'], participantIds: ['c1'], first: 5, after: 'n1' }],
   ['list_child_schedules', {}],
   ['list_child_schedules', { childIds: ['2'], afterByChild: { '2': 'n1' }, types: [] }],

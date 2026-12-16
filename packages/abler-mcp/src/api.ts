@@ -156,11 +156,17 @@ const groupSchema = z.object({
 export const groupsResultSchema = z.object({ groups: z.array(groupSchema) });
 
 const eventFields = `
-  eventId name type description from to status arrivalTime
+  name type description from to status arrivalTime
   locationDetails locationAddress locationLink
   ageGroup { id name }
   groups { id name }
-  currentPlayerAttendance { status coachStatus player { id displayName } }
+`;
+
+const attendanceFields = `status coachStatus player { id displayName }`;
+
+const scheduleFieldsV2 = `
+  id ${eventFields}
+  participation(segment: FAMILY, roles: [PLAYER]) { ... on EventPlayer { ${attendanceFields} } }
 `;
 
 const pageFields = `pageInfo { hasNextPage endCursor }`;
@@ -180,6 +186,12 @@ const pageOf = <T extends z.ZodType>(node: T) =>
     );
 
 const pageSchema = pageOf(eventSchema);
+
+// scheduleV2 returns a flat page. Keep the same event and cursor checks as get_event.
+const schedulePageSchema = z.object({
+  page: z.array(z.record(z.string(), z.json())),
+  pageInfo: z.json(),
+});
 
 export const scheduleResultSchema = z.object({
   events: z.array(eventSchema),
@@ -536,33 +548,41 @@ export class AblerClient {
 
     const filter: Record<string, string | string[]> = {};
 
-    if (from) filter.dateFrom = from;
+    // Abler requires at least one time bound. Iceland uses UTC year-round.
+    if (from || !to)
+      filter.timeAfter = `${from ?? new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
 
-    if (to) filter.dateTo = to;
+    if (to) filter.timeBefore = `${to}T23:59:59.999Z`;
 
-    if (types) filter.label = types;
+    if (types?.length) filter.eventTypes = types;
 
-    if (groupIds) filter.group = groupIds;
+    if (groupIds) filter.subgroupIds = groupIds;
 
-    if (participantIds) filter.participant = participantIds;
-
-    const variables = {
-      first,
-      cursor: after ?? null,
-    };
-
-    if (Object.keys(filter).length) Object.assign(variables, { filter });
+    if (participantIds) filter.playerIds = participantIds;
 
     const data = await this.query(
       session,
       'Schedule',
-      `query Schedule($first: Int, $cursor: String, $filter: eventFilter) {
-      schedule(first: $first, after: $cursor, filter: $filter) { edges { node { ${eventFields} } } ${pageFields} }
+      `query Schedule($first: Int!, $cursor: String, $filter: scheduleV2Filter) {
+      scheduleV2(pagination: { first: $first, after: $cursor }, filter: $filter) {
+        page {
+          ... on GenericEvent { ${scheduleFieldsV2} }
+          ... on MatchEvent { ${scheduleFieldsV2} }
+        }
+        ${pageFields}
+      }
     }`,
-      variables,
+      { first, cursor: after ?? null, filter },
     );
 
-    const page = pageSchema.parse(data.schedule);
+    const schedule = schedulePageSchema.parse(data.scheduleV2);
+
+    const page = pageSchema.parse({
+      edges: schedule.page.map(({ id: eventId, participation, ...event }) => ({
+        node: { ...event, eventId, currentPlayerAttendance: participation },
+      })),
+      pageInfo: schedule.pageInfo,
+    });
 
     if (page.pageInfo.hasNextPage && page.pageInfo.endCursor === after) {
       throw new SafeError(
@@ -631,7 +651,7 @@ export class AblerClient {
         session,
         'Event',
         `query Event($id: String!, $ageGroupId: String!) {
-        event(id: $id, ageGroupId: $ageGroupId, first: 1) { edges { node { ${eventFields} } } ${pageFields} }
+        event(id: $id, ageGroupId: $ageGroupId, first: 1) { edges { node { eventId ${eventFields} currentPlayerAttendance { ${attendanceFields} } } } ${pageFields} }
       }`,
         { id: eventId, ageGroupId },
       );
