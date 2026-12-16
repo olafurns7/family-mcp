@@ -70,7 +70,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-block: 30px;
+    padding-block: 22px;
   }
   .header-links {
     display: flex;
@@ -78,11 +78,11 @@
     gap: 36px;
   }
   .intro {
-    padding-block: 61px 54px;
+    padding-block: 26px 36px;
   }
   .intro h1 {
     color: var(--green);
-    font-size: clamp(2.65rem, 5.3vw, 4.6rem);
+    font-size: clamp(2.65rem, 4.8vw, 4rem);
     font-weight: 620;
     line-height: 1.075;
     letter-spacing: -0.037em;
@@ -91,8 +91,8 @@
     display: block;
   }
   .introduction {
-    margin-top: 32px;
-    max-width: 620px;
+    margin-top: 18px;
+    max-width: 60ch;
     font-size: 19px;
     line-height: 1.6;
     text-wrap: pretty;
@@ -105,8 +105,8 @@
   .service {
     display: grid;
     grid-template-columns: 0.92fr 1.08fr;
-    gap: 24px 50px;
-    padding: 36px 38px;
+    gap: 16px 50px;
+    padding: 26px 34px;
     border-radius: 14px;
   }
   .service-description,
@@ -117,10 +117,10 @@
     align-self: center;
   }
   .start-here {
-    margin-bottom: 24px;
+    margin-bottom: 14px;
     background: #ddf0e8;
     color: #174c40;
-    align-items: start;
+    align-items: center;
   }
   .start-here > .command-box {
     min-width: 0;
@@ -133,7 +133,7 @@
     display: grid;
     grid-template-columns: 0.92fr 1.08fr;
     gap: 50px;
-    padding: 61px 38px 54px;
+    padding: 44px 34px;
   }
   .next-steps h2 {
     max-width: 290px;
@@ -290,14 +290,24 @@
     line-height: 1.2;
     letter-spacing: -0.03em;
   }
+  .release-notes,
   .version {
-    color: var(--lane-secondary);
-    font-size: 12px;
+    margin-top: 8px;
     font-variant-numeric: tabular-nums;
-    text-decoration: none;
+    color: var(--lane-secondary, currentColor);
+    font-size: 13px;
+    line-height: 1.6;
   }
-  .version:hover {
-    text-decoration: underline;
+  .release-notes a,
+  .version {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 590;
+  }
+  .release-notes p {
+    max-width: 50ch;
+    font-size: 14px;
   }
   .service-description > p {
     margin-top: 13px;
@@ -359,6 +369,14 @@
     color: #ffffff;
     cursor: default;
   }
+  .start-here .copy-button {
+    background: var(--green);
+    color: white;
+    padding-inline: 14px;
+  }
+  .start-here .copy-button:hover:not(:disabled) {
+    background: #174c40;
+  }
   .command-box pre {
     margin: 0;
     white-space: pre-wrap;
@@ -395,27 +413,27 @@
   .service-links a:hover {
     text-decoration: underline;
   }
-  .agent-setup summary {
+  details summary {
     display: flex;
     align-items: center;
     gap: 5px;
     width: fit-content;
     min-height: 44px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 590;
     cursor: pointer;
     list-style: none;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
-  .agent-setup summary::-webkit-details-marker {
+  details summary::-webkit-details-marker {
     display: none;
   }
-  .agent-setup summary:hover span {
+  details summary:hover span {
     text-decoration: underline;
     text-underline-offset: 0.22em;
   }
-  .agent-setup[open] summary svg {
+  details[open] summary svg {
     transform: rotate(90deg);
   }
   .agent-setup .command-box {
@@ -465,14 +483,14 @@
     width: calc(100% - 56px);
   }
   .intro {
-    padding-block: 44px;
+    padding-block: 24px 32px;
   }
   .introduction {
     font-size: 17px;
   }
   .service {
     gap: 24px;
-    padding: 30px 26px;
+    padding: 24px 26px;
   }
   .service h2 {
     font-size: 28px;
@@ -509,7 +527,7 @@
     width: 15px;
   }
   .intro {
-    padding: 33px 6px 34px;
+    padding: 16px 6px 26px;
   }
   .intro h1 {
     font-size: clamp(2.15rem, 6.6vw, 2.8rem);
@@ -517,7 +535,7 @@
     letter-spacing: -0.035em;
   }
   .introduction {
-    margin-top: 22px;
+    margin-top: 16px;
     max-width: 45ch;
     font-size: 16px;
     line-height: 1.65;
@@ -527,8 +545,8 @@
   }
   .service {
     grid-template-columns: 1fr;
-    gap: 22px;
-    padding: 26px 22px 22px;
+    gap: 10px;
+    padding: 22px 20px 14px;
   }
   .service h2 {
     font-size: 29px;
@@ -577,6 +595,15 @@
   .footer-source {
     margin-top: 15px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 350px) {
+  .source-link svg {
+    display: none;
+  }
+  .header-links {
+    gap: 8px;
   }
 }
 

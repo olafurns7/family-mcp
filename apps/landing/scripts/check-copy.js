@@ -46,6 +46,13 @@
   );
   for (const button of installs) {
     const command = document.getElementById(`${button.dataset.copy}-command`).textContent;
+    const notes = button.closest('article').querySelector('.release-notes');
+    const tag = notes?.querySelector('a')?.href.split('/').at(-1);
+    check(
+      tag && command.includes('/' + tag + '/') && notes.querySelector('p')?.textContent.trim() &&
+        notes.querySelector('summary').textContent.includes('v' + tag.split('@')[1]),
+      'Release summary, release link and installer must match for ' + button.dataset.copy,
+    );
     const prompt = document.getElementById(`${button.dataset.copy}-agent-command`).textContent;
     const readme = prompt.match(/https:\/\/raw\.githubusercontent\.com\/[^\s]+\/README\.md/)?.[0];
     check(startText.includes(command), 'Start prompt is missing a server install command');

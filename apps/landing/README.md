@@ -119,11 +119,16 @@ Sources: [installation and integration](https://github.com/benvinegar/countersca
 [Worker resources](https://github.com/benvinegar/counterscale/blob/v3.4.1/packages/server/wrangler.json),
 [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
 
-Service versions and pinned install commands are derived from the five package
+Service versions and pinned install commands are derived from the six package
 manifests at build time. Before deployment, verify those versions have published
 GitHub releases. Edit both languages in `src/data/content.ts`; keep the Domino’s
 preview limitations and Inna's absence-submission limits in both. The setup links
 point to each release's README.
+
+Each server’s expandable release note comes from `releaseNotes` in
+`src/data/content.ts`. When a package version changes, replace its entry with
+the new release tag and a short English and Icelandic summary from the package
+changelog. A version without a summary links directly to the GitHub release.
 
 Each service also has a collapsed "set it up with your coding agent" prompt,
 built in `src/data/content.ts` from the same manifests. It is the same English

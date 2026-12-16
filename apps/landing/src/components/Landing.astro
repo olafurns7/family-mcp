@@ -97,10 +97,21 @@ const image = new URL('/og.png', Astro.site);
               <div class="service-description">
                 <div class="service-heading">
                   <h2 id={`${server.id}-title`}>{server.name}</h2>
-                  <a class="version" href={server.release} aria-label={`${server.name} ${text.release} ${server.version}`}>v{server.version}</a>
                   {server.preview && <span class="preview-label">{text.preview}</span>}
                 </div>
                 <p>{details.description}</p>
+                {server.notes ? (
+                  <details class="release-notes">
+                    <summary aria-label={`${server.name} — ${text.release} v${server.version}`}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                      <span>{text.release} v{server.version}</span>
+                    </summary>
+                    <p>{server.notes[locale]}</p>
+                    <a href={server.release}>{text.fullRelease}</a>
+                  </details>
+                ) : (
+                  <a class="version" href={server.release}>{text.release} v{server.version}</a>
+                )}
               </div>
               <div class="service-install">
                 <div class="command-box">

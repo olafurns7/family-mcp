@@ -158,6 +158,33 @@ function agentPrompt(setup: AgentSetup, command: string, readme: string): string
   ].join('\n');
 }
 
+// Key summaries by release so a version bump never displays the previous release’s notes.
+const shutdownFix = {
+  en: 'The server now shuts down when your AI app disconnects and cancels any requests still in progress.',
+  is: 'Þjónninn slekkur nú á sér þegar tengingin við gervigreindarforritið rofnar og hættir við óloknar beiðnir.',
+};
+
+const releaseNotes: Record<string, Record<Locale, string> | undefined> = {
+  'abler-mcp@0.7.3': {
+    en: 'Family and individual schedules load again after a change at Abler. If you’re upgrading from 0.6.0 or earlier, run abler-mcp auth migrate once after installing.',
+    is: 'Eftir breytingar hjá Abler er aftur hægt að sækja dagskrá fjölskyldunnar og hvers barns fyrir sig. Ef þú uppfærir úr útgáfu 0.6.0 eða eldri skaltu keyra abler-mcp auth migrate einu sinni eftir uppsetningu.',
+  },
+  'infomentor-mcp@0.9.5': {
+    en: 'If sign-in fails, the error now tells you which step failed and shows the HTTP status code when available.',
+    is: 'Ef innskráning mistekst sérðu nú í hvaða skrefi villan kom upp og HTTP-stöðukóðann ef hann er tiltækur.',
+  },
+  'inna-mcp@0.6.0': {
+    en: 'You can now start sign-in with electronic ID from your chat. Inna also explains what to do if no schools appear.',
+    is: 'Nú geturðu hafið innskráningu með rafrænum skilríkjum í spjallinu. Ef enginn skóli birtist færðu leiðbeiningar um næstu skref.',
+  },
+  'kronan-mcp@0.3.2': shutdownFix,
+  'dominos-mcp@0.2.1': shutdownFix,
+  'vedur-mcp@0.1.1': {
+    en: 'Veður now reads more warning formats and tells you when it could only read part of the warning feed.',
+    is: 'Veður les nú viðvaranir á fleiri sniðum og lætur þig vita ef aðeins tókst að lesa hluta þeirra.',
+  },
+};
+
 export const servers = [
   { id: 'abler', name: 'Abler', manifest: ablerManifest, setup: abler },
   { id: 'infomentor', name: 'InfoMentor', manifest: infomentorManifest, setup: infomentor },
@@ -173,6 +200,7 @@ export const servers = [
     id,
     name,
     version: manifest.version,
+    notes: releaseNotes[tag],
     preview: id === 'inna' || id === 'kronan' || id === 'dominos' || id === 'vedur',
     command,
     setup,
@@ -192,21 +220,19 @@ export const content = {
     language: 'Language',
     source: 'Source on GitHub',
     headline: ['Connect Icelandic apps', 'to your AI assistant.'],
-    introduction:
-      'Unofficial MCP servers for Abler, InfoMentor, Inna, Krónan, Domino’s Iceland and Icelandic weather. Install them on your computer and connect them to an AI app that supports MCP.',
-    startHeading: 'Start here',
-    startLead:
-      'Copy this prompt into an AI app that can run commands here, such as Claude Code or Codex. For Claude Desktop, the assistant must check that it can run local commands; chat alone is not enough. It will ask which services you want and help with setup and morning and evening reminders.',
-    startLabel: 'One prompt to get started',
+    introduction: 'Choose the services you use. These unofficial MCP servers run on your computer.',
+    startHeading: 'Guided setup',
+    startLead: 'Paste this prompt into Codex, Claude Code or another AI app that can run local commands. Choose your services and optional morning or evening reminders.',
+    startLabel: 'Setup prompt',
     startName: 'the start prompt',
-    showStartPrompt: 'Show the prompt',
+    showStartPrompt: 'Read the prompt',
     servers: 'MCP servers',
     install: 'Install in your terminal',
     copy: 'Copy command',
     copied: 'Copied!',
     copyError: 'Couldn’t copy the command. It’s selected for you to copy manually.',
     copyConfirmation: 'Install command copied for',
-    agentSummary: 'Or let your coding agent set it up',
+    agentSummary: 'Set up with an AI assistant',
     agentLabel: 'Paste into your coding agent',
     copyPrompt: 'Copy prompt',
     copyPromptError: 'Couldn’t copy the prompt. It’s selected for you to copy manually.',
@@ -214,10 +240,10 @@ export const content = {
     imageAlt: 'The Family MCP wordmark and headline on a pale background with coloured bands.',
     setup: 'Setup guide',
     preview: 'Preview',
-    release: 'Release',
-    nextHeading: 'Get started',
-    nextText:
-      'Run the command for the server you want, then follow its setup guide to sign in and add it to your MCP client. Or copy the prompt under the command into a coding agent and let it take you through the same steps.',
+    release: 'What’s new in',
+    fullRelease: 'Full release notes on GitHub',
+    nextHeading: 'Updating a server?',
+    nextText: 'Run its install command again, then restart your AI app. Check the release notes above for any extra steps.',
     privacy:
       'Sign-in credentials are stored on your machine. Account data returned by the tools is shared with your chosen MCP client.',
     analyticsPrivacy:
@@ -274,21 +300,19 @@ export const content = {
     language: 'Tungumál',
     source: 'Kóðinn á GitHub',
     headline: ['Tengdu íslensk öpp', 'við gervigreind.'],
-    introduction:
-      'Óopinberir MCP-þjónar fyrir Abler, InfoMentor, Innu, Krónuna, Domino’s og veðrið. Settu þá upp á tölvunni þinni og tengdu við gervigreindarforrit sem styður MCP.',
-    startHeading: 'Byrjaðu hér',
-    startLead:
-      'Afritaðu þessi fyrirmæli og límdu þau inn í gervigreindarforrit sem getur keyrt skipanir hér, til dæmis Claude Code eða Codex. Í Claude Desktop þarf gervigreindin að athuga þetta fyrst; spjall eitt og sér dugar ekki. Hún spyr hvaða þjónustur þú vilt og hjálpar við uppsetningu og morgun- og kvöldáminningar.',
-    startLabel: 'Fyrirmæli til að byrja',
+    introduction: 'Veldu hvaða þjónustur þú vilt tengja. Þessir óopinberu MCP-þjónar keyra á tölvunni þinni.',
+    startHeading: 'Aðstoð við uppsetningu',
+    startLead: 'Límdu fyrirmælin í Codex, Claude Code eða annað forrit sem getur keyrt skipanir á tölvunni þinni. Veldu þjónustur og fáðu áminningar kvölds og morgna ef þú vilt.',
+    startLabel: 'Fyrirmæli á ensku',
     startName: 'byrjunarfyrirmælin',
-    showStartPrompt: 'Sýna fyrirmælin (á ensku)',
+    showStartPrompt: 'Lesa fyrirmælin',
     servers: 'MCP-þjónar',
     install: 'Uppsetning',
     copy: 'Afrita skipun',
     copied: 'Afritað',
     copyError: 'Ekki tókst að afrita. Afritaðu valda textann handvirkt.',
     copyConfirmation: 'Skipun afrituð:',
-    agentSummary: 'Eða láttu gervigreindina sjá um uppsetninguna',
+    agentSummary: 'Setja upp með gervigreind',
     agentLabel: 'Fyrirmæli fyrir gervigreindina (á ensku)',
     copyPrompt: 'Afrita fyrirmæli',
     copyPromptError: 'Ekki tókst að afrita. Afritaðu valda textann handvirkt.',
@@ -296,10 +320,10 @@ export const content = {
     imageAlt: 'Orðmerki Family MCP og fyrirsögn á ljósum grunni með lituðum röndum.',
     setup: 'Leiðbeiningar',
     preview: 'Prufuútgáfa',
-    release: 'Útgáfa',
-    nextHeading: 'Svona byrjarðu',
-    nextText:
-      'Afritaðu skipunina og keyrðu hana í skipanalínu. Fylgdu svo leiðbeiningunum til að skrá þig inn og tengja þjóninn við gervigreindarforritið þitt. Þú getur líka afritað fyrirmælin undir skipuninni, límt þau inn í gervigreindarforrit sem keyrir skipanir á tölvunni þinni og látið það leiða þig í gegnum sömu skrefin.',
+    release: 'Nýtt í',
+    fullRelease: 'Allar útgáfuupplýsingar á GitHub',
+    nextHeading: 'Viltu uppfæra?',
+    nextText: 'Keyrðu uppsetningarskipunina aftur og endurræstu svo gervigreindarforritið. Athugaðu í útgáfuupplýsingunum hér að ofan hvort fleiri skref séu nauðsynleg.',
     privacy:
       'Innskráningarupplýsingarnar eru geymdar á tölvunni þinni. Gögnin sem þú sækir með þjónunum fara til gervigreindarforritsins sem þú notar.',
     analyticsPrivacy:
