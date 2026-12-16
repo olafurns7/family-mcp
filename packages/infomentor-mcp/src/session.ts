@@ -322,7 +322,7 @@ export function captureSession(jar: CookieJar): SavedSession {
     version: 2,
     savedAt: new Date().toISOString(),
     // tough-cookie omits value for empty cookies, including authentication deletion cookies.
-    cookies: (jar.serializeSync()?.cookies ?? []).filter((cookie) => cookie.value),
+    cookies: jar.serializeSync().cookies.filter((cookie) => cookie.value),
   });
 }
 

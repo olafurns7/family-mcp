@@ -16,13 +16,13 @@
     "format:check": "oxfmt -c ../../.oxfmtrc.json --check ."
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.0.0",
-    "zod": "^4.0.0"
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@family-mcp/oxlint-anti-slop": "workspace:*",
     "@family-mcp/tsconfig": "workspace:*",
-    "@types/bun": "^1.2.19"
+    "@types/bun": "^1.4.5"
   },
   "packageManager": "bun@1.4.2"
 }

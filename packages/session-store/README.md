@@ -115,7 +115,7 @@ const session = await readSecretRecord(store);
   plaintext or `undefined`. The caller's `signal` aborts the lock wait or stops before `update`;
   once `update` returns a value, the write completes.
 - A record is a canonical JSON header `{v, server, profile, purpose, schema, generation, keyId,
-nonce}` on the first line, which is the AES-256-GCM additional authenticated data, and the
+  nonce}` on the first line, which is the AES-256-GCM additional authenticated data, and the
   base64url ciphertext with its 128-bit tag on the second. Every write uses a fresh random 96-bit
   nonce and the next generation under one stable 256-bit key. No name, path or authenticated field
   contains an executable hash, version, signer or language, so another build reads the same record.
@@ -123,7 +123,7 @@ nonce}` on the first line, which is the AES-256-GCM additional authenticated dat
   before any plaintext is returned. `maxBytes` bounds the plaintext; the encoded file is bounded
   from it before it is read. Records and markers use `readPrivateFile` and `writePrivateFile`.
 - `<path>.marker` is a non-secret JSON file `{backend, keySource, keyId, profile, migrated,
-generation, pending?}`. A write first commits a marker naming the pending generation and nonce,
+  generation, pending?}`. A write first commits a marker naming the pending generation and nonce,
   then the record, reads the record back, and commits the marker. The lock never expires a live
   holder, so no interrupted write can land later. The next transaction commits the marker when
   the record is that exact authenticated candidate, and drops the pending generation when the
